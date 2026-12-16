@@ -749,7 +749,7 @@
         animId = requestAnimationFrame(step);
       } else {
         stopAnim();
-        returnTimer = setTimeout(easeToFront, 800);
+        /* stay where the drag ends */
       }
     })();
   }
@@ -812,7 +812,7 @@
       if (Math.abs(velocity) > 1.2 && !reduced.matches){
         inertia();
       } else {
-        returnTimer = setTimeout(easeToFront, 800);
+        /* stay where the drag ends */
       }
     }
   }
