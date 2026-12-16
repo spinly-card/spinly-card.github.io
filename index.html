@@ -707,178 +707,126 @@
   var suppressClick = false;
 
   /* ================= turntable character =================
-     Each sprite sheet holds 72 frames of one full 360-degree turn
-     (8 columns x 9 rows). One horizontal swipe turns the character
-     a full 360 degrees in the swipe direction and ends facing front:
-     the drag itself scrubs the frames (a swipe across the stage is
-     about one full turn), and on release the turn is completed in
-     the same direction — it never swings back the way it came.
-     In sheet order the frames run front -> left-facing profile
-     (frame 18) -> back (36) -> right-facing profile (54) -> front,
-     so advancing frames turn the character toward the viewer's
-     left first. Dragging left therefore advances the frames
-     (angle increases: left profile, back, right profile, front),
-     and dragging right runs them backward (angle decreases:
-     right profile first, then back, left profile, front) — either
-     way one full 360-degree turn ending facing front. */
+     Deterministic model: the character always rests facing front
+     (frame 0). A horizontal swipe past the threshold triggers ONE
+     animation of exactly 72 frames (one full 360-degree turn) in
+     the swipe direction, then stops at the front. There is no
+     scrub-following, no inertia and no completion calculation, so
+     the rotation can never reverse or run a second turn, and
+     further swipes are ignored while a turn is playing.
+
+     Sheet order (all three samples): frame 0 front, 18 left-facing
+     profile, 36 back, 54 right-facing profile, back to 0.
+       swipe right: 0 -> 54 (right profile) -> 36 -> 18 -> 0
+                    (frame index counts down: 0, 71, 70, ..., 1, 0)
+       swipe left:  0 -> 18 (left profile) -> 36 -> 54 -> 0
+                    (frame index counts up: 0, 1, 2, ..., 71, 0) */
   var FRAMES = 72, COLS = 8, ROWS = 9;
-  var angle = 0, dragging = false;
+  var spinning = false;
   var animId = null;
 
-  function renderTurn(){
-    var norm = ((angle % 360) + 360) % 360;
-    var frame = Math.round(norm / 360 * FRAMES) % FRAMES;
+  function renderFrame(frame){
+    frame = ((frame % FRAMES) + FRAMES) % FRAMES;
     var col = frame % COLS, row = Math.floor(frame / COLS);
     turnChar.style.backgroundPosition =
       (col / (COLS - 1) * 100) + "% " + (row / (ROWS - 1) * 100) + "%";
     turnChar.setAttribute("data-frame", String(frame));
   }
-  function stopAnim(){
+  function cancelSpin(){
     if (animId) cancelAnimationFrame(animId);
     animId = null;
+    spinning = false;
+    renderFrame(0);
   }
   function showGuide(){
     if (!stage.classList.contains("touched")) stage.classList.add("guide-on");
   }
-  /* Animate angle to target (degrees, may pass through the back view).
-     easeOut=true settles into the front; otherwise ease in-out. */
-  function animateAngleTo(target, duration, easeOut){
-    stopAnim();
-    var start = angle;
-    var dur = Math.max(duration || 900, 1);
-    var t0 = null;
+  /* Exactly one full turn from the resting front frame.
+     dir +1 = toward the viewer's right (right profile first,
+     frames count down), dir -1 = toward the viewer's left
+     (left profile first, frames count up). Returns false without
+     doing anything if a turn is already playing or the card is
+     showing its back. */
+  function spinOnce(duration, dir){
+    if (spinning || flipped) return false;
+    spinning = true;
+    stage.classList.remove("guide-on");
+    var stepSign = (dir || 1) > 0 ? -1 : 1;
+    /* Advance exactly one frame at a time, 72 steps in all, so
+       every frame of the sheet is shown once, in order, and the
+       sequence can never skip, reverse or overshoot. A slow or
+       stalled display only stretches the turn; it never drops
+       frames to catch up. Step 72 lands back on frame 0. */
+    var interval = Math.max(duration || 1350, 1) / FRAMES;
+    var stepsDone = 0;
+    var nextDue = null;
     function step(ts){
-      if (t0 === null) t0 = ts;
-      var p = Math.min((ts - t0) / dur, 1);
-      var eased = easeOut
-        ? 1 - Math.pow(1 - p, 3)
-        : (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
-      angle = start + (target - start) * eased;
-      renderTurn();
-      if (p < 1){
+      if (nextDue === null) nextDue = ts + interval;
+      if (ts >= nextDue){
+        stepsDone++;
+        renderFrame(stepSign * stepsDone);
+        nextDue += interval;
+        if (nextDue <= ts) nextDue = ts + interval;
+      }
+      if (stepsDone < FRAMES){
         animId = requestAnimationFrame(step);
       } else {
-        angle = ((target % 360) + 360) % 360;
-        renderTurn();
-        stopAnim();
+        animId = null;
+        spinning = false;
+        renderFrame(0);
         showGuide();
       }
     }
+    renderFrame(0);
     animId = requestAnimationFrame(step);
-  }
-  /* Exactly one full turn from wherever the character is now.
-     dir is the visual direction: +1 turns toward the viewer's
-     right (right profile first, frames run backward, angle
-     decreases), -1 turns toward the viewer's left (left profile
-     first, frames advance, angle increases). */
-  function spinOnce(duration, dir){
-    if (dragging || flipped) return;
-    stage.classList.remove("guide-on");
-    animateAngleTo(angle - (dir || 1) * 360, duration || 1350, false);
-  }
-  /* After a swipe: keep turning the same way the finger went until
-     the character faces front again — and stop there. dir is the
-     visual direction (swipe right = +1: right profile first,
-     frames run 0,71,70,...; swipe left = -1: left profile first,
-     frames advance 0,1,2,...), passing through the back view
-     either way.
-     The target is the FIRST front-facing angle in the swipe
-     direction, never one turn beyond it: if the scrub itself
-     already carried the character most or all of the way around
-     (a long slow drag across the stage), only the small remainder
-     is animated. Adding a minimum remaining angle here would send
-     the character around a second time after it had already
-     reached the front, which reads as a sudden reversal. */
-  function completeTurn(dir){
-    var step = -dir; /* angle change per visual turn direction */
-    var target = step > 0
-      ? Math.ceil((angle - 0.001) / 360) * 360
-      : Math.floor((angle + 0.001) / 360) * 360;
-    var remaining = (target - angle) * step;
-    if (remaining < 0.5){
-      angle = ((target % 360) + 360) % 360;
-      renderTurn();
-      showGuide();
-      return;
-    }
-    animateAngleTo(target, 320 + remaining / 360 * 1030, true);
+    return true;
   }
 
-  var startX = 0, startY = 0, lastX = 0, moved = 0, downT = 0;
-  var dragStartAngle = 0, dragBaseFront = 0, degPerPx = 1;
+  /* Swipe detection only: the character does not follow the
+     finger. Crossing the horizontal threshold (during the drag,
+     or on release for a fast flick with sparse move events)
+     fires the single fixed turn; the rest of that drag, and any
+     drag while the turn plays, does nothing. */
+  var SWIPE_PX = 28;
+  var dragId = null, startX = 0, startY = 0, moved = 0, swipeFired = false;
+  function fireSwipe(dx){
+    swipeFired = true;
+    suppressClick = true;
+    stage.classList.add("touched");
+    spinOnce(1350, dx > 0 ? 1 : -1);
+  }
   stage.addEventListener("pointerdown", function(e){
-    dragging = true; moved = 0;
-    startX = lastX = e.clientX; startY = e.clientY;
-    downT = performance.now();
-    dragStartAngle = angle;
-    dragBaseFront = Math.round(angle / 360) * 360;
-    /* A swipe across the whole stage scrubs exactly one full turn. */
-    degPerPx = 360 / Math.max(stage.clientWidth, 1);
-    stopAnim();
+    if (dragId !== null) return;
+    dragId = e.pointerId;
+    startX = e.clientX; startY = e.clientY;
+    moved = 0; swipeFired = false;
     stage.classList.add("dragging");
     try { stage.setPointerCapture(e.pointerId); } catch(err){}
   });
-  function scrubTo(clientX){
-    /* Scrub from the drag start so the character follows the finger:
-       dragging right turns the character toward the viewer's right
-       (right profile first; angle decreases, frames run back),
-       dragging left turns it toward the viewer's left (left profile
-       first; angle increases, frames advance).
-       Clamped to one full turn either way from the starting front. */
-    angle = dragStartAngle - (clientX - startX) * degPerPx;
-    angle = Math.max(dragBaseFront - 360,
-             Math.min(dragBaseFront + 360, angle));
-    renderTurn();
-  }
   stage.addEventListener("pointermove", function(e){
-    if (!dragging) return;
-    lastX = e.clientX;
-    var dx = e.clientX - startX;
-    moved = Math.max(moved,
-      Math.abs(dx) + Math.abs(e.clientY - startY));
-    if (moved > 10) stage.classList.add("touched");
-    scrubTo(e.clientX);
+    if (e.pointerId !== dragId) return;
+    var dx = e.clientX - startX, dy = e.clientY - startY;
+    moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+    if (!swipeFired && Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)){
+      fireSwipe(dx);
+    }
   });
   function endDrag(e){
-    if (!dragging) return;
-    dragging = false;
+    if (e.pointerId !== dragId) return;
+    dragId = null;
     stage.classList.remove("dragging");
-    /* Decide direction from where the finger actually left the
-       screen, not the last pointermove the browser happened to
-       deliver: on a fast flick those can differ enough to lose or
-       even flip the swipe direction. (pointercancel may report
-       0,0; then keep the last move position.) */
-    if (e && e.type === "pointerup" && isFinite(e.clientX)){
-      lastX = e.clientX;
-      var dxUp = e.clientX - startX;
-      moved = Math.max(moved,
-        Math.abs(dxUp) + Math.abs(e.clientY - startY));
-      /* Note: do not scrub to the release point. If moves were
-         delivered sparsely that would teleport the character past
-         the back view; instead the completion animation below
-         turns it from wherever the scrub left it, in the swipe
-         direction, through the back to the front. */
+    if (e.type === "pointerup" && isFinite(e.clientX)){
+      var dx = e.clientX - startX, dy = e.clientY - startY;
+      moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+      if (!swipeFired && Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)){
+        fireSwipe(dx);
+      }
     }
-    var netX = lastX - startX;
-    var isTap = moved < 10 && performance.now() - downT < 450;
-    if (isTap){
-      angle = dragStartAngle;
-      renderTurn();
-      return;
-    }
-    suppressClick = true;
-    setTimeout(function(){ suppressClick = false; }, 400);
-    /* Swipe right (netX > 0) finishes turning rightward through the
-       back to the front; swipe left finishes the opposite way.
-       Direction comes from the net travel only: a drag that went
-       out and came back near its start is a cancelled swipe, and
-       completing it in the outward direction would reverse the
-       rotation the finger last produced. */
-    if (Math.abs(netX) >= 16){
-      completeTurn(netX > 0 ? 1 : -1);
-    } else {
-      /* Barely moved sideways: settle back to the front it started at. */
-      animateAngleTo(dragBaseFront, 420, true);
+    if (moved >= 10){
+      /* A drag, not a tap: do not let the click that follows
+         flip the card. Clear the flag after that click lands. */
+      suppressClick = true;
+      setTimeout(function(){ suppressClick = false; }, 400);
     }
   }
   stage.addEventListener("pointerup", endDrag);
@@ -1091,7 +1039,7 @@
     setText("infoLine", sample.infoLine);
 
     if (flipped) setFlip(false);
-    stopAnim(); angle = 0; renderTurn();
+    cancelSpin();
     turnChar.style.backgroundImage = "url(" + sample.sheet + ")";
     loadSheet();
 
