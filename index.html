@@ -794,8 +794,8 @@
     if (moved > 10) stage.classList.add("touched");
     var now = performance.now();
     var dt = Math.max(now - lastT, 1);
-    angle -= dx * 1.1;
-    velocity = velocity * 0.6 - (dx * 1.1) * (16.7 / dt) * 0.18;
+    angle -= dx * 1.5;
+    velocity = velocity * 0.6 - (dx * 1.5) * (16.7 / dt) * 0.18;
     lastX = e.clientX; lastT = now;
     renderTurn();
   });
@@ -827,7 +827,7 @@
     } else {
       suppressClick = true;
       setTimeout(function(){ suppressClick = false; }, 400);
-      finishTurn(velocity);
+      finishTurn(-(lastX - startX));
     }
   }
   stage.addEventListener("pointerup", endDrag);
