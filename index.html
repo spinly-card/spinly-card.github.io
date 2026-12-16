@@ -802,10 +802,9 @@
   function finishTurn(dir){
     stopAnim();
     if (!dir) dir = velocity || 1;
-    var target = dir > 0 ? Math.ceil((angle + 0.5) / 360) * 360
-                         : Math.floor((angle - 0.5) / 360) * 360;
+    var target = angle + (dir > 0 ? 360 : -360);
     var start = angle, dist = Math.abs(target - start);
-    var dur = reduced.matches ? 0 : Math.max(700, Math.min(1800, dist * 5));
+    var dur = reduced.matches ? 0 : 1600;
     var t0 = null;
     (function step(ts){
       if (t0 === null) t0 = ts;
