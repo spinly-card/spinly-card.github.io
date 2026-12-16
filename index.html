@@ -799,6 +799,24 @@
     lastX = e.clientX; lastT = now;
     renderTurn();
   });
+  function finishTurn(dir){
+    stopAnim();
+    if (!dir) dir = velocity || 1;
+    var target = dir > 0 ? Math.ceil((angle + 0.5) / 360) * 360
+                         : Math.floor((angle - 0.5) / 360) * 360;
+    var start = angle, dist = Math.abs(target - start);
+    var dur = reduced.matches ? 0 : Math.max(700, Math.min(1800, dist * 5));
+    var t0 = null;
+    (function step(ts){
+      if (t0 === null) t0 = ts;
+      var q = dur === 0 ? 1 : Math.min((ts - t0) / dur, 1);
+      var eased = q < 0.5 ? 2*q*q : 1 - Math.pow(-2*q + 2, 2) / 2;
+      angle = start + (target - start) * eased;
+      renderTurn();
+      if (q < 1) animId = requestAnimationFrame(step);
+      else { angle = target; renderTurn(); stopAnim(); }
+    })(performance.now());
+  }
   function endDrag(){
     if (!dragging) return;
     dragging = false;
@@ -809,11 +827,7 @@
     } else {
       suppressClick = true;
       setTimeout(function(){ suppressClick = false; }, 400);
-      if (Math.abs(velocity) > 1.2 && !reduced.matches){
-        inertia();
-      } else {
-        /* stay where the drag ends */
-      }
+      finishTurn(velocity);
     }
   }
   stage.addEventListener("pointerup", endDrag);
