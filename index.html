@@ -743,7 +743,7 @@
     stopAnim();
     (function step(){
       angle += velocity;
-      velocity *= 0.94;
+      velocity *= 0.92;
       renderTurn();
       if (Math.abs(velocity) > 0.35){
         animId = requestAnimationFrame(step);
@@ -763,7 +763,7 @@
     stage.classList.remove("guide-on");
     var start = angle;
     var target = Math.round(angle / 360) * 360 + 360;
-    var dur = reduced.matches ? 0 : (duration || 1350);
+    var dur = reduced.matches ? 0 : (duration || 2200);
     var t0 = null;
     (function step(ts){
       if (t0 === null) t0 = ts;
@@ -794,8 +794,8 @@
     if (moved > 10) stage.classList.add("touched");
     var now = performance.now();
     var dt = Math.max(now - lastT, 1);
-    angle -= dx * 0.55;
-    velocity = velocity * 0.6 - (dx * 0.55) * (16.7 / dt) * 0.4;
+    angle -= dx * 1.1;
+    velocity = velocity * 0.6 - (dx * 1.1) * (16.7 / dt) * 0.18;
     lastX = e.clientX; lastT = now;
     renderTurn();
   });
