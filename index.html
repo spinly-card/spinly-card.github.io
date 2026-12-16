@@ -763,7 +763,7 @@
     stage.classList.remove("guide-on");
     var start = angle;
     var target = Math.round(angle / 360) * 360 + 360;
-    var dur = reduced.matches ? 0 : (duration || 2200);
+    var dur = duration || 2200;
     var t0 = null;
     (function step(ts){
       if (t0 === null) t0 = ts;
@@ -804,7 +804,7 @@
     if (!dir) dir = velocity || 1;
     var target = angle + (dir > 0 ? 360 : -360);
     var start = angle, dist = Math.abs(target - start);
-    var dur = reduced.matches ? 0 : 1600;
+    var dur = 1600;
     var t0 = null;
     (function step(ts){
       if (t0 === null) t0 = ts;
