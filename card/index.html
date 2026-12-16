@@ -166,7 +166,7 @@
     position:relative;margin-top:14px;border-radius:150px 150px 24px 24px;overflow:hidden;
     background:var(--stage);
     border:3px solid var(--linec);
-    cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;
+    cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
     -webkit-tap-highlight-color:transparent;
   }
   .stage.dragging{cursor:grabbing}
@@ -786,7 +786,7 @@
     stage.classList.add("dragging");
     try { stage.setPointerCapture(e.pointerId); } catch(err){}
   });
-  stage.addEventListener("pointermove", function(e){
+  window.addEventListener("pointermove", function(e){
     if (!dragging) return;
     var dx = e.clientX - lastX;
     moved = Math.max(moved,
@@ -829,8 +829,8 @@
       finishTurn(-(lastX - startX));
     }
   }
-  stage.addEventListener("pointerup", endDrag);
-  stage.addEventListener("pointercancel", endDrag);
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
 
   /* ================= bow (back) ================= */
   var bowPlayedOnce = false, bowQueued = 0, bowPlaying = false;
