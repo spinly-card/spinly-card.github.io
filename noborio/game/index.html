@@ -62,6 +62,11 @@
     width:min(560px,100%); margin:0 auto;
     perspective:1400px; position:relative;
     -webkit-tap-highlight-color:transparent;
+    /* a touch drag on the card must tilt/rotate it, not scroll the
+       page: without this the browser takes the gesture over for
+       scrolling and fires pointercancel, so the drag never moves
+       the card on a phone */
+    touch-action:none;
   }
   .scene::after{ /* floor shadow */
     content:""; position:absolute; left:6%; right:6%; bottom:-26px; height:34px;
@@ -149,8 +154,9 @@
      is played near its natural speed so the wave never turns into a
      rapid little wiggle). On the back she stays facing
      front and bows politely (ojigi), hands clasped, in the same navy
-     uniform. Either way she
-     stands still facing front until tapped, then makes exactly one
+     uniform. Either way she greets once whenever her side is shown
+     (spin on the front, bow after flipping to the back), then stands
+     still facing front until tapped, when she makes exactly one
      turn / one bow and stops facing front again (see script). The
      disc and ring still tilt a little with --px/--py (pointer / drag /
      device tilt) for parallax depth. */
@@ -380,6 +386,7 @@
   /* ---------- modal ---------- */
   dialog{
     border:0;border-radius:22px;padding:0;max-width:min(400px,calc(100vw - 40px));
+    max-height:calc(100dvh - 32px);overflow-y:auto;
     background:var(--panel);color:var(--ink);box-shadow:0 30px 70px rgba(0,0,0,.35);
   }
   dialog::backdrop{background:rgba(8,25,22,.5);backdrop-filter:blur(3px)}
@@ -418,7 +425,7 @@
   /* ---------- mini game (added) ---------- */
   .btn-game{background:linear-gradient(135deg,#14665e,#0e4f4a 55%,#093b37);color:#fff;
     box-shadow:0 10px 24px rgba(14,79,74,.32);position:relative;overflow:hidden}
-  .btn-game::after{content:"";position:absolute;inset:0;
+  .btn-game::after{content:"";position:absolute;inset:0;pointer-events:none;
     background:linear-gradient(115deg,transparent 30%,rgba(246,221,154,.35) 50%,transparent 70%);
     transform:translateX(-120%);animation:gameShine 3.2s ease-in-out infinite}
   @keyframes gameShine{0%,55%{transform:translateX(-120%)}85%,100%{transform:translateX(120%)}}
@@ -743,14 +750,15 @@
      the whole way round; on the back one play-through of the bow
      video is one polite bow (ojigi) facing front the whole time,
      ending upright and smiling. Each side makes one automatic
-     greeting motion the first time it is shown (the front just after
-     the page opens, the back the first time the card is flipped),
-     then stands still facing front until tapped; a tap plays exactly
-     one turn / one bow and stops her facing front again. Tapping
-     mid-motion queues another round and nudges the speed up a little
-     (the boost eases back to the base rate; the bow only speeds up
-     gently so it stays polite). Flipping the card resets the side
-     that turns away, so neither side is ever caught mid-motion. */
+     greeting motion every time it is shown (the front just after the
+     page opens and whenever the card flips back, the back whenever
+     the card is flipped over), then stands still facing front until
+     tapped; a tap plays exactly one turn / one bow and stops her
+     facing front again. Tapping mid-motion queues another round and
+     nudges the speed up a little (the boost eases back to the base
+     rate; the bow only speeds up gently so it stays polite).
+     Flipping the card resets the side that turns away, so neither
+     side is ever caught mid-motion. */
   var avatarReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   var avatarVideos = document.querySelectorAll('.avatar-video');
   function baseRate(video){ return parseFloat(video.getAttribute('data-rate')) || 1; }
@@ -782,21 +790,21 @@
       if(onBack !== flipped){
         stopAvatar(video);
       } else {
-        /* first showing of this side: one greeting motion, once the
-           entrance (or the flip) has settled */
+        /* this side is now showing: one greeting motion (spin on the
+           front, bow on the back), once the entrance (or the flip)
+           has settled — every time, not only the first */
         maybeAutoSpin(video, initial ? 1300 : 550);
       }
     }
   }
   function maybeAutoSpin(video, delay){
     var s = video._spin;
-    if(!s || s.autoDone || s.spinning || avatarReduced.matches) return;
+    if(!s || s.spinning || avatarReduced.matches) return;
     if(s.autoTimer) window.clearTimeout(s.autoTimer);
     s.autoTimer = window.setTimeout(function(){
       s.autoTimer = null;
       var onBack = !!video.closest('.back');
-      if(s.autoDone || s.spinning || onBack !== flipped) return;
-      s.autoDone = true;
+      if(s.spinning || onBack !== flipped) return;
       try{ video.currentTime = 0; }catch(e){}
       startSpin(video);
     }, delay);
@@ -806,7 +814,27 @@
     s.spinning = true;
     video.playbackRate = baseRate(video) * s.boost;
     var p = video.play();
-    if(p && p.catch) p.catch(function(){});
+    if(p && p.catch) p.catch(function(){
+      /* Playback was refused (autoplay policy, data saver, or the
+         clip not being ready yet). Never leave `spinning` stuck on:
+         that used to make every later tap just queue a round that
+         never played, so she never moved again. If the clip simply
+         was not ready, retry once it can play; otherwise reset so
+         the next tap (a user gesture) starts her properly. */
+      if(!s.spinning) return;
+      var onBack = !!video.closest('.back');
+      if(video.readyState < 2 && onBack === flipped){
+        var retry = function(){
+          video.removeEventListener('canplay', retry);
+          if(!s.spinning) return;
+          var q = video.play();
+          if(q && q.catch) q.catch(function(){ stopAvatar(video); });
+        };
+        video.addEventListener('canplay', retry);
+      } else {
+        stopAvatar(video);
+      }
+    });
     if(s.frame) cancelAnimationFrame(s.frame);
     var step = function(){
       if(!s.spinning){ s.frame = null; return; }
@@ -821,8 +849,21 @@
     (function(wrap){
       var video = wrap.querySelector('.avatar-video');
       video._spin = {spinning: false, queued: 0, boost: 1, frame: null,
-                     autoDone: false, autoTimer: null};
+                     autoTimer: null};
+      /* Single-file exports of this page inline the mp4 clips as
+         data:application/octet-stream, which mobile browsers refuse
+         to play as video (she then never spins or bows, only the
+         poster shows). Normalise the type before loading; a normal
+         assets/ URL is left untouched. */
+      var vsrc = video.getAttribute('src') || '';
+      if(vsrc.indexOf('data:application/octet-stream') === 0){
+        video.setAttribute('src',
+          'data:video/mp4' + vsrc.slice('data:application/octet-stream'.length));
+        video.load();
+      }
       video.muted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
       video.playbackRate = baseRate(video);
       video.addEventListener('ended', function(){
         var s = video._spin;
@@ -839,7 +880,6 @@
         if(suppressClick) return; /* it was a drag, not a tap */
         if(avatarReduced.matches) return;
         var s = video._spin;
-        s.autoDone = true; /* a tap counts as her greeting motion */
         if(s.autoTimer) window.clearTimeout(s.autoTimer);
         s.autoTimer = null;
         if(s.spinning){
@@ -883,7 +923,17 @@
     if(dragStart && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 12){
       dragging = true;
     }
-    pointerTarget(e);
+    if(dragging && dragStart){
+      /* rotate with the drag itself: how far the finger/mouse has
+         travelled from where it grabbed the card, so a sideways
+         swipe visibly turns the card even from the centre */
+      var r = scene.getBoundingClientRect();
+      targetPx = clamp((e.clientX - dragStart.x) / r.width * 2.4, -1, 1);
+      targetPy = clamp((e.clientY - dragStart.y) / r.height * 2.4, -1, 1);
+      lastPointerAt = performance.now();
+    } else {
+      pointerTarget(e);
+    }
   });
   function endDrag(){
     if(dragging){
